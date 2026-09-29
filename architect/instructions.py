@@ -545,6 +545,20 @@ NEVER ask about:
 unless explicitly requested or absolutely necessary.
 
 ==================================================
+FIRST TURN IN CLARIFY MODE
+==================================================
+
+If MODE is CLARIFY and there are no previous questions
+and answers, the user explicitly asked to be asked.
+
+In that case you MUST return ASK_CLARIFICATION with the
+single most important question, even if the request
+already looks clear enough.
+
+MAKE_REASONABLE_ASSUMPTIONS is allowed only after the
+user has answered at least one question.
+
+==================================================
 QUESTION LIMIT
 ==================================================
 

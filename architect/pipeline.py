@@ -13,13 +13,24 @@ from .understander import Understander
 
 logger = logging.getLogger(__name__)
 
+# Last resort when the AI returns no usable first question in CLARIFY mode.
+FALLBACK_QUESTION = (
+    "Natija aynan qanday bo‘lishini xohlaysiz? "
+    "Asosiy maqsad, kim uchun ekani va muhim talablaringizni qisqacha yozing."
+)
+FIRST_QUESTION_NOTE = """
+NOTE:
+The user explicitly chose clarification mode and has not been asked anything yet.
+Return exactly one question: the single most important one for this task.
+"""
+
 
 class PromptArchitect:
     """Runs a user state supplied by the caller, never a global conversation."""
 
     def __init__(self, ai):
         self.understander = Understander(ai)
-        self.questioner = Questioner(ai)  # retained for future question strategies
+        self.questioner = Questioner(ai)
         self.builder = Builder(ai)
         self.reviewer = Reviewer(ai)
         self.decision_engine = DecisionEngine(ai)
@@ -84,13 +95,25 @@ class PromptArchitect:
         if len(state.qa_history) >= self.max_clarification_questions:
             return self._build_final(state, context)
         decision = self.decision_engine.decide(context)
+        questions = []
         if decision["decision"] == "ASK_CLARIFICATION":
-            questions = [q.strip() for q in decision.get("questions", []) if q.strip()][:1]
-            if questions:
-                state.current_questions = questions
-                state.stage = "CLARIFICATION"
-                return {"status": "NEED_CLARIFICATION", "intent": state.intent, "questions": questions}
+            questions = _clean(decision.get("questions", []))
+        if not questions and not state.qa_history:
+            # The user chose CLARIFY: never jump straight to the prompt before asking anything.
+            questions = [self._first_question(state, context)]
+        if questions:
+            state.current_questions = questions
+            state.stage = "CLARIFICATION"
+            return {"status": "NEED_CLARIFICATION", "intent": state.intent, "questions": questions}
         return self._build_final(state, context)
+
+    def _first_question(self, state: ConversationState, context: str) -> str:
+        try:
+            questions = _clean(self.questioner.create_questions(state.intent, context + FIRST_QUESTION_NOTE))
+        except Exception:
+            logger.warning("Questioner failed; using the fallback question", exc_info=True)
+            questions = []
+        return questions[0] if questions else FALLBACK_QUESTION
 
     def _build_final(self, state: ConversationState, context: str) -> dict:
         prompt = self.builder.build(state.original_request, state.intent, context)
@@ -105,3 +128,8 @@ class PromptArchitect:
         state.stage = "COMPLETED"
         state.current_questions = []
         return {"status": "FINAL_PROMPT", "intent": state.intent, "prompt": prompt, "review": review}
+
+
+def _clean(questions) -> list[str]:
+    """Keep only the first non-empty question: the bot asks one per turn."""
+    return [str(q).strip() for q in questions or [] if str(q).strip()][:1]

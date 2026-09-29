@@ -8,6 +8,7 @@ from google.genai import errors
 
 from ai import gemini
 from architect import PromptArchitect
+from architect.pipeline import FALLBACK_QUESTION
 from architect.state import ConversationState
 from bot.handlers import _split_escaped
 from bot.task_detection import is_taskless
@@ -89,6 +90,41 @@ class PromptFlowTests(unittest.TestCase):
         result = self.architect.answer(state, "yakuniy ma’lumot")
         self.assertEqual(result["status"], "FINAL_PROMPT")
         self.assertEqual(len(state.qa_history), 5)
+
+    def test_clarify_asks_first_even_when_decision_engine_skips(self):
+        original = self.ai.generate
+
+        def generate(instruction, context):
+            if "Decision Engine" in instruction:
+                return json.dumps({"decision": "MAKE_REASONABLE_ASSUMPTIONS", "questions": []})
+            if "Clarification Engine" in instruction:
+                return json.dumps({"questions": ["Bot kimlar uchun?"]})
+            return original(instruction, context)
+
+        self.ai.generate = generate
+        state, _ = self.architect.begin("Bot kerak")
+        result = self.architect.choose_mode(state, "CLARIFY")
+        self.assertEqual(result["status"], "NEED_CLARIFICATION")
+        self.assertEqual(result["questions"], ["Bot kimlar uchun?"])
+        # After one answer the engine may decide it has enough information.
+        result = self.architect.answer(state, "Talabalar uchun")
+        self.assertEqual(result["status"], "FINAL_PROMPT")
+
+    def test_clarify_uses_fallback_question_when_ai_gives_none(self):
+        original = self.ai.generate
+
+        def generate(instruction, context):
+            if "Decision Engine" in instruction:
+                return json.dumps({"decision": "ASK_CLARIFICATION", "questions": [" "]})
+            if "Clarification Engine" in instruction:
+                return json.dumps({"questions": []})
+            return original(instruction, context)
+
+        self.ai.generate = generate
+        state, _ = self.architect.begin("Bot kerak")
+        result = self.architect.choose_mode(state, "CLARIFY")
+        self.assertEqual(result["status"], "NEED_CLARIFICATION")
+        self.assertEqual(result["questions"], [FALLBACK_QUESTION])
 
 
     def test_broken_review_keeps_built_prompt(self):
