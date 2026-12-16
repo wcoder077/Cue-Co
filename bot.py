@@ -10,6 +10,9 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BotCommand
 from dotenv import load_dotenv
 
+# feedback.py reads FEEDBACK_CHAT_ID when it is imported, so .env must be loaded first.
+load_dotenv()
+
 import feedback
 from ai import GeminiEngine
 from architect import PromptArchitect
@@ -39,7 +42,6 @@ async def setup_bot_profile(bot: Bot) -> None:
 
 
 async def main() -> None:
-    load_dotenv()
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     if not token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN .env faylida topilmadi.")
